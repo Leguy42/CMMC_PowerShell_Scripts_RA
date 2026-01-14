@@ -1,0 +1,42 @@
+# Gather system information for vulnerability assessment baseline
+$sysInfo = [PSCustomObject]@{
+    ComputerName = $env:COMPUTERNAME
+    OSVersion = (Get-CimInstance Win32_OperatingSystem).Caption
+    OSBuild = (Get-CimInstance Win32_OperatingSystem).BuildNumber
+    LastBootTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+    Domain = (Get-WmiObject -Class Win32_ComputerSystem).Domain
+    Manufacturer = (Get-CimInstance Win32_ComputerSystem).Manufacturer
+    Model = (Get-CimInstance Win32_ComputerSystem).Model
+}
+
+$sysInfo | Format-List
+$sysInfo | Export-Csv -Path "C:\Temp\SystemBaseline.csv" -NoTypeInformation
+
+# List installed software for vulnerability assessment
+Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* |
+    Select-Object DisplayName, DisplayVersion, Publisher, InstallDate |
+    Where-Object {$_.DisplayName -ne $null} |
+    Sort-Object DisplayName |
+    Export-Csv -Path "C:\Temp\InstalledSoftware.csv" -NoTypeInformation
+
+# Check Windows Update status
+Get-HotFix | Select-Object Description, HotFixID, InstalledOn |
+    Sort-Object InstalledOn -Descending |
+    Export-Csv -Path "C:\Temp\InstalledUpdates.csv" -NoTypeInformation
+
+# Get last Windows Update check
+$updateSession = New-Object -ComObject Microsoft.Update.Session
+$updateSearcher = $updateSession.CreateUpdateSearcher()
+$historyCount = $updateSearcher.GetTotalHistoryCount()
+if($historyCount -gt 0){
+    $updateSearcher.QueryHistory(0, 10) | 
+        Select-Object Title, Date, 
+        @{Name='Operation';Expression={
+            switch($_.Operation){
+                1 {"Installation"}
+                2 {"Uninstallation"}
+                3 {"Other"}
+            }
+        }} |
+        Format-Table -AutoSize
+}
